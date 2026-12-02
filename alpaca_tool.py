@@ -14,6 +14,10 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+from alpaca_stream import watch
+
+VERSION = "0.3.0"
+
 DEFAULT_SYMBOLS = "AAPL,MSFT,NVDA,AMZN,GOOGL,META,TSLA,AMD,SPY,QQQ"
 SYMBOL = re.compile(r"[A-Z][A-Z0-9.\-]{0,14}")
 CRYPTO_PAIR = re.compile(r"[A-Z0-9]{2,12}/[A-Z0-9]{2,12}")
@@ -147,19 +151,21 @@ def batch(args, orders):
 def menu(parser, live=False):
     mode = "实盘" if live else "模拟"
     commands = {"1": "account", "2": "positions", "3": "orders", "4": "fills",
-                "5": "pnl", "6": "prices", "7": "repeat"}
+                "5": "pnl", "6": "prices", "7": "repeat", "8": "watch-prices",
+                "9": "watch-orders"}
     while True:
-        print(f"\nAlpaca · {mode}账户")
+        print(f"\nAlpaca v{VERSION} · {mode}账户")
         print("1 账户   2 持仓   3 订单   4 成交   5 盈亏   6 价格   7 下单   0 退出")
+        print("8 实时行情   9 实时订单")
         try:
             choice = input("选择: ").strip()
             if choice == "0":
                 return
             if choice not in commands:
-                print("请输入 0 到 7")
+                print("请输入 0 到 9")
                 continue
             argv = (["--live"] if live else []) + [commands[choice]]
-            if choice == "6":
+            if choice in ("6", "8"):
                 symbols = input("代码，逗号分隔（如 SPY,BTC/USD；回车查询默认 10 个）: ").strip()
                 if symbols:
                     argv.append(symbols)
@@ -180,7 +186,10 @@ def menu(parser, live=False):
                     argv.extend(["--limit-price", price])
                 if input("输入 y 进入提交确认，其余输入仅预览: ").strip().lower() == "y":
                     argv.append("--submit")
-            run(parser, argv)
+            try:
+                run(parser, argv)
+            except KeyboardInterrupt:
+                print()
         except (KeyboardInterrupt, EOFError):
             return
         except SystemExit:
@@ -191,7 +200,7 @@ def menu(parser, live=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", action="version", version="v0.2.0")
+    parser.add_argument("--version", action="version", version=f"v{VERSION}")
     parser.add_argument("--live", action="store_true", help="use the live account")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("account")
@@ -205,6 +214,12 @@ def main():
     prices = commands.add_parser("prices")
     prices.add_argument("symbols", nargs="?", default=DEFAULT_SYMBOLS)
     prices.add_argument("--feed", choices=("iex", "sip", "delayed_sip"), default="iex")
+    market_stream = commands.add_parser("watch-prices")
+    market_stream.add_argument("symbols", nargs="?", default=DEFAULT_SYMBOLS)
+    market_stream.add_argument("--feed", choices=("iex", "sip", "delayed_sip"), default="iex")
+    market_stream.add_argument("--limit", type=int)
+    order_stream = commands.add_parser("watch-orders")
+    order_stream.add_argument("--limit", type=int)
     submit = commands.add_parser("batch")
     submit.add_argument("csv")
     submit.add_argument("--batch-id", required=True)
@@ -227,6 +242,8 @@ def main():
 def run(parser, argv):
     args = parser.parse_args(argv)
 
+    if getattr(args, "limit", None) is not None and args.limit < 1:
+        parser.error("--limit must be positive")
     if args.command in ("batch", "repeat"):
         if not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", args.batch_id):
             parser.error("--batch-id must contain 1–32 letters, digits, underscores or hyphens")
@@ -276,7 +293,9 @@ def run(parser, argv):
             params["page_token"] = token
     elif args.command == "pnl":
         output(client.request("/v2/account/portfolio/history", {"period": args.period, "timeframe": "1D"}))
-    elif args.command == "prices":
+    elif args.command == "watch-orders":
+        watch(client, output, limit=args.limit)
+    elif args.command in ("prices", "watch-prices"):
         requested = (item.strip().upper() for item in args.symbols.split(","))
         symbols = list(dict.fromkeys("BTC/USD" if item in ("BTC", "BTCUSD") else item
                                     for item in requested))
@@ -284,6 +303,11 @@ def run(parser, argv):
         crypto = [item for item in symbols if CRYPTO_PAIR.fullmatch(item)]
         if not 1 <= len(symbols) <= 10 or len(stocks) + len(crypto) != len(symbols):
             parser.error("prices expects 1–10 stock, ETF or crypto symbols")
+        if args.command == "watch-prices":
+            if stocks and crypto:
+                parser.error("for streaming, open one session for stocks and another for crypto")
+            watch(client, output, symbols=symbols, feed=args.feed, limit=args.limit)
+            return
         trades = {}
         if stocks:
             trades.update(client.request("/v2/stocks/trades/latest", {
@@ -300,6 +324,8 @@ def run(parser, argv):
 if __name__ == "__main__":
     try:
         main()
+    except KeyboardInterrupt:
+        sys.exit(130)
     except ERRORS + (EOFError,) as error:
         print(f"Error: {error}", file=sys.stderr)
         sys.exit(1)

@@ -1,8 +1,47 @@
 # Alpaca 账户与批量订单工具
 
-使用 Python 3.9+，只依赖标准库。支持美股、ETF 和加密货币价格查询，以及美股、ETF 和 BTC/USD 直接下单。默认连接 Paper 模拟账户。
+使用 Python 3.9+。支持美股、ETF 和加密货币价格查询，以及美股、ETF 和 BTC/USD 直接下单。默认连接 Paper 模拟账户。
 
 运行 `python .\alpaca_tool.py` 可打开交互菜单，也可以使用下方的子命令直接执行。
+
+## 实时订阅
+
+先运行 `python -m pip install -r requirements.txt`。菜单 `8` 订阅实时行情，`9` 订阅订单状态，可按 Ctrl+C 回到菜单。股票和加密货币各使用一个行情会话。
+
+```text
+python alpaca_tool.py watch-prices SPY,QQQ
+python alpaca_tool.py watch-prices BTC/USD,ETH/USD
+python alpaca_tool.py watch-orders
+```
+
+账户、持仓、历史记录、盈亏、一次性报价和下单保留 REST。行情持续更新和订单状态事件使用 WebSocket。连接中断会提示错误，可重新订阅，并通过 REST 查询中断期间的成交和当前订单状态。 [行情流](https://docs.alpaca.markets/us/docs/streaming-market-data) · [订单流](https://docs.alpaca.markets/us/docs/websocket-streaming)
+
+## 从 GitHub 按标签部署到 Ubuntu
+
+服务器需有 Git、Python 3.9+ 和 `python3-venv`。私有仓库需在服务器配置有权读取该仓库的身份。首次部署指定 `v0.1.0`，用 Git 标签核验版本。
+
+```bash
+git clone --branch v0.1.0 --single-branch https://github.com/lurenaaaaaa/alpaca.git alpaca-cli-v0.1.0
+cd alpaca-cli-v0.1.0
+git describe --tags --exact-match
+python3 alpaca_tool.py --help
+```
+
+需要 WebSocket 时，可部署 `v0.3.0` 到单独的目录。
+
+```bash
+git clone --branch v0.3.0 --single-branch https://github.com/lurenaaaaaa/alpaca.git alpaca-cli-v0.3.0
+cd alpaca-cli-v0.3.0
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+git describe --tags --exact-match
+.venv/bin/python alpaca_tool.py --version
+umask 077
+touch .env
+chmod 600 .env
+```
+
+在服务器上编辑 `.env` 并填入该环境的 Alpaca 密钥，然后用 `.venv/bin/python alpaca_tool.py account` 验证模拟账户。运行 `.venv/bin/python alpaca_tool.py` 打开菜单。CLI 按需在 SSH 会话中启动。版本变更见 [CHANGELOG](CHANGELOG.md)。
 
 ## 配置账户
 
