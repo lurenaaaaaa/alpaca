@@ -1,2 +1,6 @@
 .env
 __pycache__/
+orders.csv
+.venv/
+student-demo-hk*
+*.pem
