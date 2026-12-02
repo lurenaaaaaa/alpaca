@@ -191,6 +191,7 @@ def menu(parser, live=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", action="version", version="v0.2.0")
     parser.add_argument("--live", action="store_true", help="use the live account")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("account")
