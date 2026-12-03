@@ -13,7 +13,7 @@ def send(socket, action, **fields):
     socket.send(json.dumps({"action": action, **fields}))
 
 
-def watch(client, emit, *, symbols=None, feed="iex", limit=None):
+def watch(client, emit, *, symbols=None, feed="iex", limit=None, channel="trades"):
     try:
         from websocket import WebSocketException, create_connection
     except ImportError as exc:
@@ -41,8 +41,8 @@ def watch(client, emit, *, symbols=None, feed="iex", limit=None):
                     raise ValueError("Alpaca 未确认订单流订阅")
             else:
                 market_ack(frame(socket), "success", "authenticated")
-                send(socket, "subscribe", trades=symbols)
-                market_ack(frame(socket), "subscription", symbols)
+                send(socket, "subscribe", **{channel: symbols})
+                market_ack(frame(socket), "subscription", symbols, channel=channel)
             print("WebSocket 已连接，按 Ctrl+C 停止。", file=sys.stderr)
             socket.settimeout(None)
             received = 0
@@ -57,6 +57,9 @@ def watch(client, emit, *, symbols=None, feed="iex", limit=None):
                             raise ValueError(f"Alpaca WebSocket {item.get('code')}: {item.get('msg')}")
                         if item.get("T") == "t":
                             events.append({"symbol": item["S"], "price": item["p"], "timestamp": item["t"]})
+                        elif item.get("T") == "q":
+                            events.append({"symbol": item["S"], "bid": item["bp"],
+                                           "ask": item["ap"], "timestamp": item["t"]})
                 for event in events:
                     emit(event)
                     received += 1
@@ -66,11 +69,11 @@ def watch(client, emit, *, symbols=None, feed="iex", limit=None):
         raise ValueError(f"WebSocket 连接结束: {exc}") from exc
 
 
-def market_ack(message, kind, expected):
+def market_ack(message, kind, expected, *, channel="trades"):
     item = message[0] if message else {}
     if item.get("T") == "error":
         raise ValueError(f"Alpaca WebSocket {item.get('code')}: {item.get('msg')}")
-    matches = (set(expected) <= set(item.get("trades", [])) if kind == "subscription"
+    matches = (set(expected) <= set(item.get(channel, [])) if kind == "subscription"
                else item.get("msg") == expected)
     if item.get("T") != kind or not matches:
         raise ValueError("Alpaca 未确认行情流连接、认证或订阅")

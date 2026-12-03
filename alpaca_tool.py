@@ -169,6 +169,8 @@ def menu(parser, live=False):
                 symbols = input("代码，逗号分隔（如 SPY,BTC/USD；回车查询默认 10 个）: ").strip()
                 if symbols:
                     argv.append(symbols)
+                if choice == "8":
+                    argv.append("--quotes")
             elif choice == "7":
                 symbol = input("代码（如 BTC/USD）: ").strip()
                 side = input("买入 buy / 卖出 sell: ").strip().lower()
@@ -218,6 +220,7 @@ def main():
     market_stream.add_argument("symbols", nargs="?", default=DEFAULT_SYMBOLS)
     market_stream.add_argument("--feed", choices=("iex", "sip", "delayed_sip"), default="iex")
     market_stream.add_argument("--limit", type=int)
+    market_stream.add_argument("--quotes", action="store_true", help="stream bid and ask prices")
     order_stream = commands.add_parser("watch-orders")
     order_stream.add_argument("--limit", type=int)
     submit = commands.add_parser("batch")
@@ -306,7 +309,8 @@ def run(parser, argv):
         if args.command == "watch-prices":
             if stocks and crypto:
                 parser.error("for streaming, open one session for stocks and another for crypto")
-            watch(client, output, symbols=symbols, feed=args.feed, limit=args.limit)
+            watch(client, output, symbols=symbols, feed=args.feed, limit=args.limit,
+                  channel="quotes" if args.quotes else "trades")
             return
         trades = {}
         if stocks:
